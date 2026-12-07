@@ -11,7 +11,7 @@
   python install.py --standalone-engine   # 可选：额外暴露同级独立的 xiaoyu-chinese-ai-detect 技能
   python install.py --uninstall           # 卸载
 
-目标目录探测顺序：~/.workbuddy/skills、~/.claude/skills、~/.agents/skills、~/.codex/skills
+目标目录探测顺序：~/.workbuddy/skills、~/.claude/skills、~/.agents/skills、~/.codex/skills、~/.gemini/config/skills
 """
 import argparse
 import os
@@ -41,6 +41,7 @@ DEV_SKIP_EXACT = {
 def candidates():
     home = os.path.expanduser("~")
     out = [os.path.join(home, r, "skills") for r in RUNTIMES]
+    out.append(os.path.join(home, ".gemini", "config", "skills"))
     out.append(os.path.join(os.getcwd(), ".claude", "skills"))
     out.append(os.path.join(os.getcwd(), ".agents", "skills"))
     out.append(os.path.join(os.getcwd(), ".codex", "skills"))
@@ -63,7 +64,46 @@ def pick_target(explicit):
     return None, None
 
 
+def _backup_existing_weights(skill_dst):
+    """覆盖升级已有安装时，暂存本地已拉取的离线权重（.pt / fp32），升级完毕后原样归还。"""
+    src_assets = os.path.join(skill_dst, "engine", "assets")
+    if not os.path.isdir(src_assets):
+        return None
+    found = [fn for fn in os.listdir(src_assets) if fn.endswith(".pt") or fn == "fp32"]
+    if not found:
+        return None
+    import tempfile
+    tmp_dir = tempfile.mkdtemp(prefix="wl_weights_")
+    for fn in found:
+        s_p = os.path.join(src_assets, fn)
+        d_p = os.path.join(tmp_dir, fn)
+        if os.path.isdir(s_p):
+            shutil.copytree(s_p, d_p)
+        else:
+            shutil.copy2(s_p, d_p)
+    return tmp_dir
+
+
+def _restore_weights(tmp_dir, embedded_engine_dst):
+    if not tmp_dir or not os.path.isdir(tmp_dir):
+        return
+    dst_assets = os.path.join(embedded_engine_dst, "assets")
+    os.makedirs(dst_assets, exist_ok=True)
+    try:
+        for fn in os.listdir(tmp_dir):
+            s_p = os.path.join(tmp_dir, fn)
+            d_p = os.path.join(dst_assets, fn)
+            if not os.path.exists(d_p):
+                if os.path.isdir(s_p):
+                    shutil.copytree(s_p, d_p)
+                else:
+                    shutil.copy2(s_p, d_p)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def copy_skill(src, dst, extra_skip=(), skip_dev=True):
+    wt_backup = _backup_existing_weights(dst)
     shutil.rmtree(dst, ignore_errors=True)
     skip_set = set(extra_skip) | (DEV_SKIP_EXACT if skip_dev else set())
 
@@ -80,6 +120,8 @@ def copy_skill(src, dst, extra_skip=(), skip_dev=True):
         return out
 
     shutil.copytree(src, dst, ignore=_ignore)
+    if wt_backup:
+        _restore_weights(wt_backup, os.path.join(dst, "engine"))
 
 
 def _preserve_legacy_weights(legacy_engine_dst, embedded_engine_dst):
@@ -160,9 +202,9 @@ def main():
 
     print()
     print("完成。常用命令：")
-    print("  python \"%s/scripts/kickoff.py\" \"写作主题\" --scene 杂文随笔" % skill_dst)
-    print("  python \"%s/scripts/scan.py\" 稿件.md --outline" % skill_dst)
-    print("  python \"%s/scripts/loop.py\" 稿件.md" % skill_dst)
+    print("  python \"%s/scripts/kickoff.py\" \"深秋旧菜场\" --scene 文学散文 --style 冲淡烟火" % skill_dst)
+    print("  python \"%s/scripts/scan.py\" 稿件.md --scene 文学散文 --craft --outline" % skill_dst)
+    print("  python \"%s/scripts/loop.py\" 稿件.md --scene 杂文随笔 --craft" % skill_dst)
     print("  python \"%s/scripts/style_profile.py\" build 你的旧稿目录/ --name self" % skill_dst)
     return 0
 

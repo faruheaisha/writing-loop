@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # Copyright (C) 2026 faruheaisha
 # SPDX-License-Identifier: GPL-3.0-only
-"""批量打分器（v2.2：跨文本窗口去重 + 按长度排序凑批推理 + 内嵌引擎优先）。
+"""批量打分器（v3.1：跨文本窗口去重 + 按长度排序凑批推理 + 内嵌引擎优先）。
 
 为什么单独一个进程：在独立子进程中一次性加载模型权重，隔离 torch/transformers 依赖；
 同时把全文滑窗与各分段块合并去重、按长度分桶凑批（batch=8）统一前向传播，

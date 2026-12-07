@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 # Copyright (C) 2026 faruheaisha
 # SPDX-License-Identifier: GPL-3.0-only
-"""writing-loop 2.2 全量回归测试套件（136 项断言，零第三方依赖）。
+"""writing-loop 3.1 全量回归测试套件（179 项断言，零第三方依赖）。
 
-覆盖 15 个验证组：
-  A 召回         全部 33 项正则规则的正例检出（33 项）
-  B 豁免与对抗   引号豁免、未闭合引号防穿透、翻案腔配对边界、七月流火误用（15 项）
+覆盖 18 个验证组：
+  A 召回         全部 38 项词句正则规则的正例检出（38 项）
+  B 豁免与对抗   引号豁免、未闭合引号防穿透、翻案腔隐身变体与误报边界、七月流火误用（18 项）
   C 段落构式     zero_subj 对正常名词主语句零误报 + 真零主语召回 + 同构分母（9 项）
   D 双门与单峰   破折号双门 + 塑料死喻单处放行 + 生理情绪单峰放行（4 项）
   E 零宽与BOM    多类隐形/双向控制符拦截、真实总命中计数、首字节 BOM 剥离（6 项）
@@ -16,10 +16,13 @@
   I 改写守卫     实词召回率地板、±20% 红线、短句体裁豁免、表格免疫 8 字噪声（7 项）
   J 文风与跨格式 特征唯一、句末切片、整句滚动窗口、--json 输出、docx 实体读取（10 项）
   K 管道健壮性   Windows 敏感字节（发/说）无乱码传输、缺引擎优雅返回 JSON（3 项）
-  L 开局组装     10 场景、别名兼容、语域旋钮与微骨架、个人 DNA 联动注入（8 项）
+  L 开局组装     13 场景 × 8 笔锋正交、别名兼容、三模式红线、个人 DNA 联动（8 项）
   M 零返工定位   正则与段落同构/零主语精确 [行L] 坐标、首句大纲、loop 行号区间（5 项）
   N Markdown免疫 代码块/表格/链接URL遮罩、带序号小标题复读检出（5 项）
   O 双端规范与干货 Anthropic+OpenAI 技能解析规范、干货纯净度、GPLv3、SHA256、纯LF无BOM（15 项）
+  P 场景与零误伤 公文/口播/文学场景自适应校准 + 多系真实文学笔锋样本零误伤（8 项）
+  Q 语感声韵遥测 的字密度、四字格三连打、句尾撞韵、近距重词、呼吸分布、热区、塑料人名、loop集成（10 项）
+  R v3架构与兼容 13×8正交矩阵、--list、三模式、146维语气虚词、旧画像兼容、KATE短查询修复（10 项）
 
 用法：python tests/run_tests.py [-v]
 退出码：0 全过，1 有失败。
@@ -52,8 +55,8 @@ VERBOSE = "-v" in sys.argv
 PASS, FAIL = [], []
 
 
-def ids(text, wl=None, prof=None):
-    return {i["id"] for i in scan.scan(text, whitelist=wl, profile=prof)["issues"]}
+def ids(text, wl=None, prof=None, scene=None):
+    return {i["id"] for i in scan.scan(text, whitelist=wl, profile=prof, scene=scene)["issues"]}
 
 
 def ok(group, name, cond, detail=""):
@@ -107,6 +110,11 @@ RECALL = [
     ("dead_meta", "技术是一把双刃剑，目前暴露的隐患只是冰山一角。"),
     ("somatic_cliche", "他瞳孔骤缩，喉头发紧，嘴里泛起一丝铁锈味。"),
     ("hollow_verb", "新方案实现了对传统瓶颈的突破，业务呈现出稳步增长的态势。"),
+    ("pseudo_lit", "那一刻空气仿佛凝固了，她嘴角勾起一抹苦笑，心中涌起一阵酸楚。"),
+    ("meta_frame", "如果把时间线拉长来看，这背后折射出的底层逻辑就是时代红利见顶。"),
+    ("md_bold_list", "- **维度一**：系统吞吐量受限于锁竞争。\n- **维度二**：缓存命中率不足。\n- **维度三**：队列积压严重。\n- **维度四**：重试风暴放大延迟。"),
+    ("hedge_stack", "从某种意义上说这有道理，在某种程度上也能接受，平心而论风险可控，客观来看不算太差。"),
+    ("paren_aside", "这个方案看似省钱（或者说表面账面好看），实际落地周期很长（至少半年内见不到回头钱）。"),
 ]
 
 for rid, text in RECALL:
@@ -130,6 +138,13 @@ ok("B", "正常人类递进否定(不是…更是…)不误判翻案腔",
    "flip" not in ids("这事不是老王经手的，老张更是连听都没听说过。"))
 ok("B", "跨逗号长分句翻案腔(不在于…也不在于…而在于…)精准召回",
    "flip" in ids("真正卡住进度的不在于基层人员不肯干活，也不在于设备老化，而在于三套审批表互相打架。"))
+ok("B", "隐身翻案腔变体(表面上看…实则… / 看似…实则…)精准召回",
+   "flip" in ids("这件事表面上看是预算吃紧，实则是三个部门互相推账。")
+   and "flip" in ids("这套流程看似严密，实则漏洞百出。"))
+ok("B", "正常描述句(表面上有划痕实际还能用)不误判翻案腔",
+   "flip" not in ids("旧机床表面上有几道划痕，实际还能继续加工零件。"))
+ok("B", "金句断语冒号(真相很残酷：/答案只有一个：)精准召回",
+   "colon_hint" in ids("真相很残酷：老办法撑不过冬天。道理很简单：预算已经见底。"))
 ok("B", "七月流火误指酷暑精准召回",
    "idiom_misuse" in ids("工人们顶着七月流火的酷暑坚守在露天矿场。"))
 
@@ -714,9 +729,280 @@ for walk_root, dirs, files in os.walk(ROOT_DIR):
                 crlf_or_bom_bad.append(os.path.relpath(full_p, ROOT_DIR))
 ok("O", "全仓自有代码、YAML与文档100%纯LF且无UTF-8 BOM", not crlf_or_bom_bad, str(crlf_or_bom_bad))
 
+# ---------------------------------------------------------------- P 场景自适应校准与真实文学样本零误伤 (8)
+official_doc = (
+    "各有关处室现将第四季度核查事项通知如下：\n"
+    "1. **台账核验**：各单位须于十月十五日前提交原始票据。\n"
+    "2. **预算对账**：财务科按科室复核差额并书面签字。\n"
+    "3. **设备盘点**：后勤处逐台核对冷机编号与维修记录。\n"
+    "4. **时限要求**：逾期未报的科室由分管领导书面说明。\n"
+)
+ok("P", "机关公文场景豁免正常条款冒号列表与粗体条列",
+   "colon_list" not in ids(official_doc, scene="机关公文")
+   and "md_bold_list" not in ids(official_doc, scene="公文"))
+ok("P", "机关公文场景仍严格拦截公文空转黑话(赋能/抓手)",
+   "officialese" in ids("各单位要持续发力、深度融合、全面赋能，找准工作抓手，形成合力狠抓落实。", scene="机关公文"))
+
+oral_script = "先看电费单。\n\n涨了三成。\n\n谁来掏钱？\n\n业主不干。\n\n物业装傻。\n\n账就这么悬着。"
+ok("P", "口播脚本场景豁免短句单句成段", "onesent" not in ids(oral_script, scene="口播脚本"))
+
+lit_bold = "秋雨连着下了三天。\n\n- **第一点**：屋檐滴水不断。\n- **第二点**：院里青苔打滑。\n"
+ok("P", "文学散文场景收紧粗体标签清单(2条即拦截)", "md_bold_list" in ids(lit_bold, scene="文学散文"))
+
+master_specimens = [
+    ("冲淡烟火样本", "文学散文",
+     "过了白露，菜场里头就见着茨菰了，带着湿泥，顶上抽着一点嫩白芽。卖茨菰的老头不吆喝，只拿一把小刷子慢吞吞刷泥，"
+     "谁挑拣太久，他倒也不恼，抬头看你一眼，说：「这东西炖肉才见好，光看皮相看不出来。」\n\n"
+     "我称了两斤，顺道去巷口切半斤五花肉。屠户正把剔骨刀在青石上蹭两下，问我今天怎么想起吃茨菰。"
+     "我说秋风起了，灶上得炖点压胃口的东西。他笑笑，多搭了一截带脆骨的边角料，用荷叶一裹，麻绳十字一勒，提在手里沉甸甸的。"),
+    ("浓墨奇喻样本", "白描叙事",
+     "客散了，紫红绒布桌面上印着一圈圈冷茶渍，像谁生前留下的暗疮。她靠着凉丝丝的玻璃门站了一会儿，"
+     "身上那件新裁的墨绿旗袍忽然重了起来，箍在肋骨上，倒像是一副讲究的寿衣。\n\n"
+     "楼下账房先生还在拨算盘，珠子撞得又脆又急，仿佛在替这桌凉透的酒席点卯。她听见后厨倒洗碗水的哗啦声，"
+     "忽而觉得人这一辈子攒下的体面，原是经不起散席后这一盏惨白电灯照的。"),
+    ("沉郁思辨样本", "文学散文",
+     "病房走廊那盏应急灯总是绿莹莹的，夜里两点照在磨石子地上，像一层淌不干的积水。"
+     "我推着轮椅来回碾过那块绿光，忽然明白所谓长大，不过是终于认清有些门推不开，你也不能再指望门后头有人替你开锁。\n\n"
+     "护士站里的座机每隔半小时会轻响半声，像有人拿指甲盖敲玻璃。我数到第七声的时候，天边还没泛白，"
+     "床头暖瓶塞子忽然松了，冒出一小股白气，转眼散在发冷的空气里。"),
+    ("疏朗古意样本", "文学散文",
+     "大雪落了三日，湖面竟未全封，只岸边结着薄冰。清早沿堤走去，不见行人，唯余枯荷折梗戳在雪里，"
+     "远处断桥隐约一线灰影，风过处，雪末子簌簌坠进黑水，连声响都收得干干净净。\n\n"
+     "行至孤山脚下，见一老者倚亭煮茶，泥炉里炭火正红。他未曾抬头，只随手添了一勺雪水，"
+     "须臾壶嘴白烟直上，与漫天寒雾浑作一色，倒叫人分不清哪一缕是人间烟火。"),
+]
+for sp_name, sp_scene, sp_text in master_specimens:
+    sp_res = scan.scan(sp_text, scene=sp_scene, with_craft=True)
+    ok("P", "真实笔锋零误伤：" + sp_name,
+       len(sp_res["issues"]) == 0
+       and sp_res["craft"]["de_per_100"] <= 7.5
+       and not sp_res["craft"]["four_char_streaks"]
+       and not sp_res["craft"]["slop_names"],
+       str({"issues": [i["id"] for i in sp_res["issues"]], "de": sp_res["craft"]["de_per_100"]}))
+
+# ---------------------------------------------------------------- Q 汉语语感与声韵遥测 (--craft) (10)
+heavy_de_txt = (
+    "第一行交代时间地点。\n"
+    "那个穿着洗得发白的旧蓝布衫的站在柜台里的老掌柜的算盘的木珠子响了。\n"
+) * 3
+c_de = scan.analyze_craft(heavy_de_txt)
+ok("Q", "craft精准测出高的字密度(>7.5/百字)与高频的句行号",
+   c_de["de_per_100"] > 7.5 and any(x["line"] == 2 and x["count"] >= 4 for x in c_de["heavy_de_lines"]))
+
+lex_de_txt = "的确如此，我们的目的和合同标的都是有的，是的，账目清楚。"
+c_lex = scan.analyze_craft(lex_de_txt)
+ok("Q", "craft统计的字密度自动剔除的确/目的/标的/有的/是的",
+   c_lex["de_count"] == 1, "got=%d" % c_lex["de_count"])
+
+fc_txt = "开篇第一行正常推进。\n如今局势，风起云涌，波澜壮阔，气象万千，谁也看不清底牌。"
+c_fc = scan.analyze_craft(fc_txt)
+ok("Q", "craft精准定位四字格三连打行号",
+   bool(c_fc["four_char_streaks"]) and c_fc["four_char_streaks"][0]["line"] == 2)
+
+anaphora_txt = "街上热得发狂，处处干燥，处处烫手，处处憋闷，狗趴在地上喘气。"
+ok("Q", "craft豁免刻意同头排比四字格(处处X/处处Y/处处Z)不误伤老舍式修辞",
+   not scan.analyze_craft(anaphora_txt)["four_char_streaks"])
+
+ee_txt = "第一行铺垫。\n门开了。灯灭了。人走了。"
+c_ee = scan.analyze_craft(ee_txt)
+ok("Q", "craft精准定位句尾三连同字撞韵",
+   bool(c_ee["ending_echoes"]) and c_ee["ending_echoes"][0]["line"] == 2 and c_ee["ending_echoes"][0]["char"] == "了")
+
+ne_txt = "窗外雨声不停。\n他仿佛听见脚步声，心里仿佛压了石头，连屋里的光也仿佛暗了下来。"
+c_ne = scan.analyze_craft(ne_txt)
+ok("Q", "craft精准定位惰性弱词撞车(仿佛×3)而不误伤核心名词复现(鸭蛋×4)",
+   bool(c_ne["near_word_echoes"]) and c_ne["near_word_echoes"][0]["word"] == "仿佛"
+   and not scan.analyze_craft("高邮鸭蛋油多，挑鸭蛋看壳色，吃鸭蛋要扎空头，这鸭蛋确实好。")["near_word_echoes"])
+
+all_long_txt = ("清晨七点钟，检修工背着沉重的工具箱沿着铁梯爬上三号锅炉房顶层平台核对水压仪表读数。" * 7)
+c_long = scan.analyze_craft(all_long_txt)
+ok("Q", "craft精准识别全长句缺5-12字独立短句落锤(no_short_drop)",
+   c_long["rhythm"]["no_short_drop"] is True
+   and scan.analyze_craft("天黑了。风起来了。他把铁门锁好，顺着巷口慢慢往回走。灯还亮着。屋里暖和。灶上留着半锅粥。" * 2)["rhythm"]["no_short_drop"] is False)
+
+ok("Q", "craft准确测出汉语活虚词密度差异(名家气口 > 零虚词枯句)",
+   scan.analyze_craft("他倒也没恼，原是早就料到这步，偏偏又终究放不下，罢了，横竖明日再看。" * 2)["modal_per_k"] > 20.0
+   and scan.analyze_craft("我们今天上午开会讨论项目进度，确定了三项具体任务和完成时间节点。" * 2)["modal_per_k"] == 0.0)
+
+flat_txt = "".join(["他今天上午按时到达车间核对机器读数。"] * 14)
+varied_txt = "天黑了。他在门口停了半晌，看着传达室玻璃里那张贴了七年、边角早已卷起发黄的旧排班表。他没进去。雨点敲在铁皮棚顶上，一声紧过一声，把整条巷子浇得透亮。" * 4
+ok("Q", "craft识别全篇中段匀速平铺(flat_rhythm)与长短错落",
+   scan.analyze_craft(flat_txt)["rhythm"]["flat_rhythm"] is True
+   and scan.analyze_craft(varied_txt)["rhythm"]["flat_rhythm"] is False)
+
+zone_doc = "\n".join([
+    "清早八点，检修班把三号锅炉的水压表逐一核对了一遍，表针稳在绿区。",
+    "仓库管理员顺手清点了过冬用的阀门备件，确认账实相符后锁上铁门。",
+    "十点钟采购科送来新版报价单，纸页边角还沾着外面带来的湿冷霜气。",
+    "第四行写这不是效率问题，而是制度问题。",
+    "午后车间重新排了班次，老电工带两个新徒弟去西侧配电室换开关。",
+    "下午三点院子里刮起北风，把墙角堆着的塑料薄膜吹得哗哗作响。",
+    "财务室把上月电费底单装订成册，逐行核验了峰谷平三段计价明细。",
+    "傍晚五点半交接班完毕，值夜班的师傅端着热茶巡了头一趟泵房。",
+    "九点整厂区路灯准时亮起，大门口值班室的灯一直亮到次日天明。",
+])
+z_res = scan.scan(zone_doc, with_craft=True)
+ok("Q", "craft准确归位问题至三段热区(中段三分之一)",
+   z_res["craft"]["zone_heatmap"]["middle"] >= 1 and z_res["craft"]["zone_heatmap"]["opening"] == 0)
+
+slop_name_doc = "陈默推开玻璃门，看见林婉坐在窗边没说话。陈默低头看表。"
+c_sn = scan.analyze_craft(slop_name_doc)
+ok("Q", "craft去重提示高频AI默认塑料人名",
+   c_sn["slop_names"] == ["林婉", "陈默"])
+
+rendered_craft = scan.render(z_res)
+ok("Q", "scan.render启用--craft后正常渲染语感遥测区块",
+   "【汉语语感与声韵遥测】" in rendered_craft and "「的」字密度" in rendered_craft)
+
+with tempfile.TemporaryDirectory() as td_lc:
+    lc_f = os.path.join(td_lc, "draft.md")
+    with open(lc_f, "w", encoding="utf-8", newline="\n") as f:
+        f.write(master_specimens[0][2])
+    p_lc = subprocess.run(
+        [sys.executable, os.path.join(ROOT_DIR, "scripts", "loop.py"),
+         lc_f, "--no-detect", "--no-profile", "--scene", "文学散文", "--craft", "--json"],
+        capture_output=True, text=True, encoding="utf-8", timeout=15
+    )
+    lc_obj = json.loads(p_lc.stdout) if p_lc.returncode == 0 else {}
+    ok("Q", "loop.py支持--scene与--craft透传并输出结构化语感遥测",
+       p_lc.returncode == 0
+       and lc_obj.get("scan", {}).get("metrics", {}).get("scene") == "文学散文"
+       and "de_per_100" in lc_obj.get("scan", {}).get("craft", {}))
+
+# ---------------------------------------------------------------- R v3.0 13×8正交矩阵、146维兼容与KATE短查询修复 (10)
+ok("R", "kickoff升级覆盖13大核心场景与8系笔锋气格",
+   len(kickoff.SCENES) >= 13 and len(kickoff.STYLES) >= 8)
+
+p_chongdan = kickoff.build_kickoff_prompt("深秋旧菜场", scene="文学散文", style="冲淡烟火")
+p_nongmo = kickoff.build_kickoff_prompt("深秋旧菜场", scene="文学散文", style="浓墨奇喻")
+ok("R", "同一场景正交混搭不同笔锋产出截然不同的力学与微观切片",
+   "冲淡烟火" in p_chongdan and "茨菰" in p_chongdan
+   and "浓墨奇喻" in p_nongmo and "旗袍" in p_nongmo
+   and p_chongdan != p_nongmo)
+
+ok("R", "每个笔锋Prompt均内置走火入魔红线、高下微观对照与节奏呼吸配额",
+   "走火入魔红线" in p_chongdan and "笔锋微观对照" in p_chongdan
+   and "破壳毙套" in p_chongdan and "节奏与呼吸配额" in p_chongdan)
+
+p_coach = kickoff.build_kickoff_prompt("我的大学记忆", scene="文学散文", mode="陪跑")
+p_edit = kickoff.build_kickoff_prompt("我的大学记忆", scene="文学散文", mode="编辑")
+ok("R", "kickoff三模式分别输出对应红线(创作四刀/编辑微创/陪跑禁替换)",
+   "文学四刀精修" in p_chongdan and "微创手术" in p_edit and "严禁给出成句替换" in p_coach)
+
+rc_list = subprocess.run(
+    [sys.executable, os.path.join(ROOT_DIR, "scripts", "kickoff.py"), "--list"],
+    capture_output=True, text=True, encoding="utf-8", timeout=15
+)
+ok("R", "kickoff --list正常列出全部13场景与8笔锋",
+   rc_list.returncode == 0 and "非虚构特稿" in rc_list.stdout and "疏朗古意" in rc_list.stdout)
+
+ok("R", "style_profile扩充汉语语气情态虚词至140+维",
+   len(sp.FEATS) >= 140 and all(f in sp.FEATS for f in ("fw:倒是", "fw:罢了", "fw:终究", "fw:偏偏", "fw:原是")))
+
+# 模拟旧版 124 维画像（向下兼容与 append 升级）
+legacy_feats = sp.FEATS[:124]
+legacy_vec1 = sp.vector(author_doc1, legacy_feats)
+legacy_vec2 = sp.vector(author_doc2, legacy_feats)
+legacy_mu = [(a + b) / 2.0 for a, b in zip(legacy_vec1, legacy_vec2)]
+legacy_sd = [max(abs(a - b) / 2.0, 1e-6) for a, b in zip(legacy_vec1, legacy_vec2)]
+legacy_prof = {
+    "version": 2,
+    "method": "Burrows Delta",
+    "features": legacy_feats,
+    "features_n": len(legacy_feats),
+    "updated_at": "2026-10-31 00:00",
+    "n": 2.0,
+    "samples": {"files": 2, "chars": len(author_doc1) + len(author_doc2)},
+    "mu": legacy_mu,
+    "sd": legacy_sd,
+    "within": {"mean": 0.5, "max": 0.8, "n": 1.0},
+    "anchors": [
+        {"src": "old1.txt", "chars": len(author_doc1), "z": sp.zscore(legacy_vec1, legacy_mu, legacy_sd), "text": author_doc1[:160]},
+        {"src": "old2.txt", "chars": len(author_doc2), "z": sp.zscore(legacy_vec2, legacy_mu, legacy_sd), "text": author_doc2[:160]},
+    ],
+    "baseline": {"sent_mean": 20.0, "first_person": 2.0},
+    "tolerance": 1.5,
+    "s_tolerance": 2.5,
+    "rules": {},
+    "whitelist": [],
+    "files": {},
+}
+d_leg, _, _ = sp.delta_of(author_t, legacy_prof)
+en_leg = sp.envelope_entry(author_t, legacy_prof)
+ok("R", "style_profile动态按画像features向量化，100%兼容旧版124维画像",
+   isinstance(d_leg, float) and d_leg >= 0.0 and en_leg is not None)
+
+with tempfile.TemporaryDirectory() as td_leg:
+    lp = os.path.join(td_leg, "legacy.json")
+    sp.save(legacy_prof, lp)
+    new_f = os.path.join(td_leg, "new3.txt")
+    with open(new_f, "w", encoding="utf-8", newline="\n") as f:
+        f.write(master_specimens[0][2])
+    rc_app = sp.build([new_f], append=True, store=lp, min_chars=50)
+    up_prof = sp.load(lp)
+    ok("R", "旧版124维画像增量append自动重投旧锚点并升级至最新维度",
+       rc_app == 0 and up_prof["features_n"] == len(sp.FEATS)
+       and all(len(a["z"]) == len(sp.FEATS) for a in up_prof["anchors"]))
+
+# 短查询 KATE 修复测试：短主题按词法重合+中心锚点混合挑样，不被10字虚词稀疏噪声带偏
+with tempfile.TemporaryDirectory() as td_kate:
+    k_files = []
+    k_docs = [
+        ("market.txt", master_specimens[0][2]),
+        ("banquet.txt", master_specimens[1][2]),
+        ("hospital.txt", master_specimens[2][2]),
+    ]
+    for fn, content_ in k_docs:
+        p_ = os.path.join(td_kate, fn)
+        with open(p_, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content_)
+        k_files.append(p_)
+    kp = os.path.join(td_kate, "kate.json")
+    sp.build(k_files, store=kp, min_chars=50)
+    kprof = sp.load(kp)
+    top_market = sp.select_exemplars(kprof, query_text="深秋菜场买茨菰炖五花肉", k=1)
+    top_hosp = sp.select_exemplars(kprof, query_text="深夜病房走廊与轮椅", k=1)
+    ok("R", "KATE短主题查询精准命中最相关旧稿样例而非虚词噪声失真",
+       bool(top_market) and top_market[0]["src"] == "market.txt"
+       and bool(top_hosp) and top_hosp[0]["src"] == "hospital.txt")
+    ok("R", "style_profile descriptor表达DNA自动附带「的」字密度特征",
+       "「的」字密度" in sp.descriptor(kprof))
+
+# ---------------------------------------------------------------- S Skill 底层架构与运行时健壮性 (4)
+k_scene_set = set(kickoff.SCENES.keys()) | set(kickoff.SCENE_ALIASES.keys())
+s_scene_set = set(scan.SCENE_OVERRIDES.keys()) | set(scan.SCENE_ALIASES.keys())
+ok("S", "kickoff.py与scan.py场景及全部别名100%同步无漂移",
+   k_scene_set == s_scene_set, "diff=" + str(sorted(k_scene_set ^ s_scene_set)))
+
+p_stdin = subprocess.run(
+    [sys.executable, os.path.join(ROOT_DIR, "scripts", "scan.py"), "-", "--scene", "书评", "--craft", "--json", "--no-profile"],
+    input="这不是效率问题，而是制度问题。\n\n老周核对了三遍账本。",
+    capture_output=True, text=True, encoding="utf-8", timeout=15
+)
+stdin_obj = json.loads(p_stdin.stdout) if p_stdin.returncode == 0 else {}
+ok("S", "scan.py支持'-'从stdin读多行UTF-8并准确解析别名场景(书评->杂文随笔)",
+   p_stdin.returncode == 0
+   and stdin_obj.get("metrics", {}).get("scene") == "杂文随笔"
+   and any(i["id"] == "flip" for i in stdin_obj.get("issues", [])))
+
+with tempfile.TemporaryDirectory() as td_wt:
+    dst_wt = os.path.join(td_wt, "writing-loop")
+    os.makedirs(os.path.join(dst_wt, "engine", "assets"), exist_ok=True)
+    dummy_pt = os.path.join(dst_wt, "engine", "assets", "model_int4.pt")
+    with open(dummy_pt, "wb") as f:
+        f.write(b"FAKE_WEIGHT_BYTES_FOR_TEST")
+    inst_mod.copy_skill(ROOT_DIR, dst_wt)
+    ok("S", "install.py原地覆盖升级时自动保全已下载离线权重(.pt)",
+       os.path.isfile(dummy_pt) and open(dummy_pt, "rb").read() == b"FAKE_WEIGHT_BYTES_FOR_TEST")
+
+refs_on_disk = {"references/" + fn for fn in os.listdir(os.path.join(ROOT_DIR, "references")) if fn.endswith(".md")}
+skill_ref_links = set(re.findall(r"\[[^\]]+\]\((references/[^)#]+)\)", skill_txt))
+ok("S", "references/目录下全部文档均在SKILL.md有1-hop索引入口(零孤岛文件)",
+   refs_on_disk == skill_ref_links, str(sorted(refs_on_disk ^ skill_ref_links)))
+
 # ---------------------------------------------------------------- 汇总输出
 print("\n" + "=" * 56)
-print("writing-loop 2.2 测试汇总：通过 %d ／ 失败 %d ／ 合计 %d"
+print("writing-loop 3.1 测试汇总：通过 %d ／ 失败 %d ／ 合计 %d"
       % (len(PASS), len(FAIL), len(PASS) + len(FAIL)))
 if FAIL:
     print("失败项：")

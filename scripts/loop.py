@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # Copyright (C) 2026 faruheaisha
 # SPDX-License-Identifier: GPL-3.0-only
-"""写作闭环 · 一令全闭环驱动器（v2.2：扫描 + 分段检测 + 行号定位 + 改写守卫 + 个人包络核对）
+"""写作闭环 · 一令全闭环驱动器（v3.1：场景扫描 + 语感遥测 + 分段检测 + 行号定位 + 改写守卫 + 包络核对）
 
 一次跑完四件事：机械扫描、整篇与 400 字块分段检测、改写质量守卫、Burrows Delta 个人包络核对。
 支持 .txt / .md / .docx 与带 UTF-8 BOM 稿件；短稿单块自动免除重复推理；所有分段直报 [行L1-L2]。
@@ -226,13 +226,16 @@ def main():
     ap.add_argument("--profile", default=None, help="文风画像 JSON")
     ap.add_argument("--no-profile", action="store_true", help="忽略个人画像")
     ap.add_argument("--whitelist", default=None, help="词汇白名单文本文件（每行一词）")
+    ap.add_argument("--scene", default=None, help="场景名称（启用场景自适应阈值校准）")
+    ap.add_argument("--craft", action="store_true", help="附加输出汉语语感与声韵遥测")
     a = ap.parse_args()
 
-    if not os.path.isfile(a.file):
+    file_p = os.path.expanduser(a.file)
+    if not os.path.isfile(file_p):
         sys.stderr.write("文件不存在：%s\n" % a.file)
         sys.exit(2)
     sc_ = load_scanner()
-    text = sc_.read_text(a.file)
+    text = sc_.read_text(file_p)
     if not text.strip():
         sys.stderr.write("文本为空\n")
         sys.exit(2)
@@ -240,12 +243,13 @@ def main():
     prof = None if a.no_profile else sc_.load_profile(a.profile)
     wl = None
     if a.whitelist:
-        if not os.path.isfile(a.whitelist):
+        wl_p = os.path.expanduser(a.whitelist)
+        if not os.path.isfile(wl_p):
             sys.stderr.write("白名单文件不存在：%s\n" % a.whitelist)
             sys.exit(2)
-        wl = [ln.strip() for ln in sc_.read_text(a.whitelist).splitlines()
+        wl = [ln.strip() for ln in sc_.read_text(wl_p).splitlines()
               if ln.strip() and not ln.strip().startswith("#")]
-    sc = sc_.scan(text, whitelist=wl, profile=prof)
+    sc = sc_.scan(text, whitelist=wl, profile=prof, scene=a.scene, with_craft=a.craft)
 
     fatal = [i for i in sc["issues"] if i["tier"] == "X"]
     if fatal:
@@ -306,10 +310,11 @@ def main():
 
     base_txt = None
     if a.baseline:
-        if not os.path.isfile(a.baseline):
+        bp = os.path.expanduser(a.baseline)
+        if not os.path.isfile(bp):
             sys.stderr.write("基线文件不存在：%s\n" % a.baseline)
             sys.exit(2)
-        base_txt = sc_.read_text(a.baseline)
+        base_txt = sc_.read_text(bp)
     guard = evaluate_revision(text, base_txt)
     prof_check = _check_profile_envelope(text, prof)
 

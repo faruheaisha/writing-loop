@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # Copyright (C) 2026 faruheaisha
 # SPDX-License-Identifier: GPL-3.0-only
-"""writing-loop 文风画像（v2.2：整句窗口滚动 Delta + 单遍向量化 + 全命令 .docx 与 JSON 支持）
+"""writing-loop 文风画像（v3.1：146维含汉语语气虚词 + 动态旧版兼容 + 短查询KATE修复 + 整句滚动窗口）
 
 方法出处（新近为主，经典方法仅作底座）
   The Width of a Voice: Placing Machine Imitation Inside Authors' Own Variation,
@@ -66,13 +66,14 @@ def store_for(name):
     return os.path.join(root, safe + ".json")
 
 
-# 中文功能词：严格剔除易与实词词素混淆的题材单字（如人、一、上、中、下、对、要、会、说、发等）
+# 中文功能词：保留高频虚词与带神情的汉语语气虚词，剔除易与实词词素混淆的题材单字
 FUNC = """因为 所以 如果 虽然 即使 只是 已经 还是 还有 一些 怎么 为什么 时候 我们 他们
 可以 应该 需要 能够 进行 通过 根据 以及 并且 而且 因此 但是 然而 不过 就是 一直 总是
 常常 可能 大概 也许 其实 比较 里面 外面 上面 下面 前面 后面 之间 之后 之前 当时 现在
 原来 本来 确实 显然 当然 一般 通常 往往 有时 有些 很多 不少 一点 完全 非常 特别 十分
 相当 稍微 几乎 至少 的 了 着 过 吗 呢 吧 啊 却 则 若 虽 既 越 更 最 太 又 再 才 仅
-都 也 还 把 被 让 给 从 向 其 之"""
+都 也 还 把 被 让 给 从 向 其 之 倒是 偏偏 居然 竟然 罢了 而已 终究 大抵 无非 到底
+原是 莫非 未必 何况 况且 反正 横竖 毕竟 究竟 倒 偏 竟"""
 
 PUNCT_ITEMS = ["，", "。", "、", "；", "：", "？", "！", "——", "…", "（", "）", "“", "”", "「", "」", "《", "》"]
 
@@ -101,20 +102,35 @@ def feature_names():
 
 
 FEATS = feature_names()
-# 模块加载期预排功能词长度并解析特征规格，消除每次 vector() 重复排序与五次切句开销
-_FW_KEYS_SORTED = sorted([f[3:] for f in FEATS if f.startswith("fw:")], key=lambda x: -len(x))
-_FEAT_SPECS = []
-for _fn in FEATS:
-    _kind, _key = _fn.split(":", 1)
-    if _kind == "sl":
-        _lo, _hi = [int(x) for x in _key.split("-")]
-        _FEAT_SPECS.append((_kind, (_lo, _hi)))
-    else:
-        _FEAT_SPECS.append((_kind, _key))
+_SPEC_CACHE = {}
 
 
-def vector(text):
-    """相对频率向量：先剥离 Markdown 非正文块，再按长词优先遮罩统计功能词，单次切句分箱，按正文字数归一。"""
+def _compiled_specs(feats):
+    key = tuple(feats)
+    hit = _SPEC_CACHE.get(key)
+    if hit is not None:
+        return hit
+    fw_sorted = sorted([f[3:] for f in feats if f.startswith("fw:")], key=lambda x: -len(x))
+    specs = []
+    for fn in feats:
+        kind, val = fn.split(":", 1)
+        if kind == "sl":
+            lo, hi = [int(x) for x in val.split("-")]
+            specs.append((kind, (lo, hi)))
+        else:
+            specs.append((kind, val))
+    hit = (fw_sorted, specs)
+    _SPEC_CACHE[key] = hit
+    return hit
+
+
+_compiled_specs(FEATS)
+
+
+def vector(text, feats=None):
+    """相对频率向量：按目标特征表（兼容旧版画像维度）剥离 Markdown、长词优先统计功能词、单次切句分箱。"""
+    use_feats = feats if feats else FEATS
+    fw_sorted, specs = _compiled_specs(use_feats)
     clean = scanner.strip_md_for_structure(text)
     if "￭" in clean:
         clean = clean.replace("￭", "")
@@ -124,7 +140,7 @@ def vector(text):
 
     fw_counts = {}
     buf = clean
-    for k in _FW_KEYS_SORTED:
+    for k in fw_sorted:
         c = buf.count(k)
         fw_counts[k] = c
         if len(k) > 1 and c > 0:
@@ -132,7 +148,7 @@ def vector(text):
 
     slens = [len(s) for s in scanner.split_sents(clean)]
     v = []
-    for kind, key in _FEAT_SPECS:
+    for kind, key in specs:
         if kind == "fw":
             c = fw_counts.get(key, 0)
         elif kind == "p":
@@ -214,7 +230,8 @@ def save(p, store=STORE):
 
 def collect(paths):
     files = []
-    for p in paths:
+    for raw_p in paths:
+        p = os.path.expanduser(raw_p)
         if os.path.isdir(p):
             for ext in TEXT_EXT + DOCX_EXT:
                 files += glob.glob(os.path.join(p, "**", "*" + ext), recursive=True)
@@ -297,7 +314,14 @@ def build(paths, append=False, store=STORE, min_chars=None):
         within_mean = statistics.mean(within) if within else 0.0
         within_max = max(within) if within else 0.0
 
-    anchors = list((old or {}).get("anchors", []))
+    anchors = []
+    for old_a in (old or {}).get("anchors", []):
+        if len(old_a.get("z", [])) == len(FEATS):
+            anchors.append(old_a)
+        elif old_a.get("text"):
+            re_a = dict(old_a)
+            re_a["z"] = [round(x, 3) for x in zscore(vector(old_a["text"]), mu, sd)]
+            anchors.append(re_a)
     new_anchor_objs = []
     for f, t, v in docs:
         a_obj = {
@@ -333,22 +357,27 @@ def build(paths, append=False, store=STORE, min_chars=None):
     for f, t, _ in docs:
         files_map[f] = len(t)
 
-    sm_vals, fp_vals = [], []
+    sm_vals, fp_vals, de_vals = [], [], []
     for d in docs:
         st_clean = scanner.strip_md_for_structure(d[1])
         st_sents = [len(s) for s in scanner.split_sents(st_clean)]
         sm_vals.append(statistics.mean(st_sents) if st_sents else len(d[1]))
         narr_prose = scanner.QUOTE.sub("", st_clean).replace("￭", "")
         fp_vals.append(len(re.findall(r"我|咱们", narr_prose)) / max(len(narr_prose.strip()) or len(d[1]), 1) * 1000)
+        han_n = sum(1 for ch in narr_prose if "\u4e00" <= ch <= "\u9fa5")
+        de_n = len(scanner._DE_RE.findall(narr_prose))
+        de_vals.append((de_n / han_n * 100.0) if han_n else 0.0)
     sm_new = statistics.mean(sm_vals)
     fp_new = statistics.mean(fp_vals)
+    de_new = statistics.mean(de_vals)
     if old and old.get("baseline"):
         ob = old["baseline"]
         w_b = max(n_old + n_new, 1e-6)
         sm_merged = (ob.get("sent_mean", sm_new) * n_old + sm_new * n_new) / w_b
         fp_merged = (ob.get("first_person", fp_new) * n_old + fp_new * n_new) / w_b
+        de_merged = (ob.get("de_per_100", de_new) * n_old + de_new * n_new) / w_b
     else:
-        sm_merged, fp_merged = sm_new, fp_new
+        sm_merged, fp_merged, de_merged = sm_new, fp_new, de_new
 
     ctrl = []
     for (f, t, v), self_a in zip(docs, new_anchor_objs):
@@ -389,6 +418,7 @@ def build(paths, append=False, store=STORE, min_chars=None):
         "baseline": {
             "sent_mean": round(sm_merged, 2),
             "first_person": round(fp_merged, 2),
+            "de_per_100": round(de_merged, 2),
         },
         "tolerance": 1.5,
         "s_tolerance": 2.5,
@@ -427,6 +457,10 @@ def descriptor(prof):
     parts.append("句长以 %s 字为主" % (
         "八到十五" if sm < 16 else "十五到二十二" if sm < 23 else "二十二到三十二" if sm < 33 else "三十字以上"))
     parts.append("第一人称%s" % ("很密，几乎每段都有" if fp > 25 else "常有，但不铺满" if fp > 8 else "少用，偏客观叙述"))
+    if b.get("de_per_100") is not None:
+        de_r = b["de_per_100"]
+        parts.append("「的」字密度约 %.1f/百字（%s）" % (
+            de_r, "偏清爽干脆" if de_r < 5.0 else "适中自然" if de_r <= 7.0 else "修饰偏密"))
     r = (prof.get("rules") or {})
 
     def rate(k):
@@ -448,7 +482,8 @@ def descriptor(prof):
 
 
 def envelope_entry(text, prof):
-    v = zscore(vector(text), prof["mu"], prof["sd"])
+    p_feats = prof.get("features") or FEATS
+    v = zscore(vector(text, p_feats), prof["mu"], prof["sd"])
     n = len(text)
     anchors = prof.get("anchors", [])
     pool = [a for a in anchors if 0.5 * n <= a["chars"] <= 2.0 * n]
@@ -474,15 +509,37 @@ def envelope_entry(text, prof):
             "n": len(pool), "length_matched": matched}
 
 
+def _han_bigrams(s):
+    return {s[i:i + 2] for i in range(len(s) - 1)
+            if ("\u4e00" <= s[i] <= "\u9fa5") and ("\u4e00" <= s[i + 1] <= "\u9fa5")}
+
+
 def select_exemplars(prof, query_text=None, k=3):
+    """KATE 样例挑选：长查询按 Burrows Delta 最近邻；短主题(<80字)避开虚词稀疏失真，按词法重合 + 中心代表性混合挑样。"""
     anchors = prof.get("anchors", [])
     if not anchors:
         return []
-    if query_text and query_text.strip():
-        target_z = zscore(vector(query_text), prof["mu"], prof["sd"])
-    else:
-        target_z = [0.0] * len(prof.get("mu", FEATS))
-    scored = sorted(((delta(target_z, a["z"]), a) for a in anchors), key=lambda x: x[0])
+    p_feats = prof.get("features") or FEATS
+    q = (query_text or "").strip()
+    if len(q) >= 80:
+        target_z = zscore(vector(q, p_feats), prof["mu"], prof["sd"])
+        scored = sorted(((delta(target_z, a["z"]), a) for a in anchors), key=lambda x: x[0])
+        return [a for _, a in scored[:k]]
+    zero_z = [0.0] * len(prof.get("mu", p_feats))
+    if not q:
+        scored = sorted(((delta(zero_z, a["z"]), a) for a in anchors), key=lambda x: x[0])
+        return [a for _, a in scored[:k]]
+    q_bg = _han_bigrams(q)
+    q_ch = {ch for ch in q if "\u4e00" <= ch <= "\u9fa5"}
+    scored = []
+    for a in anchors:
+        ex_t = a.get("text", "")
+        bg_hit = len(q_bg & _han_bigrams(ex_t)) / max(len(q_bg), 1) if q_bg else 0.0
+        ch_hit = len(q_ch & {c for c in ex_t if "\u4e00" <= c <= "\u9fa5"}) / max(len(q_ch), 1) if q_ch else 0.0
+        lex_sim = bg_hit * 0.7 + ch_hit * 0.3
+        cen_d = delta(zero_z, a["z"])
+        scored.append((cen_d - lex_sim * 1.5, a))
+    scored.sort(key=lambda x: x[0])
     return [a for _, a in scored[:k]]
 
 
@@ -535,7 +592,8 @@ def list_all():
 
 
 def delta_of(text, prof):
-    zv = zscore(vector(text), prof["mu"], prof["sd"])
+    p_feats = prof.get("features") or FEATS
+    zv = zscore(vector(text, p_feats), prof["mu"], prof["sd"])
     ds = [delta(zv, a["z"]) for a in prof.get("anchors", [])]
     return (min(ds) if ds else 1.0), (statistics.mean(ds) if ds else 1.0), zv
 
@@ -582,7 +640,7 @@ def drift(path, store=STORE, win=200, as_json=False):
     prof = _need(store)
     if not prof:
         return 2
-    t = scanner.read_text(path)
+    t = scanner.read_text(os.path.expanduser(path))
     line_starts = scanner.build_line_index(t)
     chunks = _sentence_windows(t, win=win)
     if not chunks:
@@ -629,7 +687,7 @@ def exemplar(path, store=STORE, k=3, para=None):
     prof = _need(store)
     if not prof:
         return 2
-    t = scanner.read_text(path)
+    t = scanner.read_text(os.path.expanduser(path))
     if para:
         paras = [p for p in t.split("\n\n") if p.strip()]
         seg = paras[min(max(para - 1, 0), len(paras) - 1)] if paras else t
@@ -648,7 +706,7 @@ def check(path, store=STORE, as_json=False):
     prof = _need(store)
     if not prof:
         return 2
-    t = scanner.read_text(path)
+    t = scanner.read_text(os.path.expanduser(path))
     dmin, dmean, zv = delta_of(t, prof)
     w = prof["within"]
     en = envelope_entry(t, prof)
@@ -660,8 +718,9 @@ def check(path, store=STORE, as_json=False):
     med = med_all
     ratio = (len(t) / med) if med else 1.0
     mismatch = bool(med) and (ratio < 0.6 or ratio > 1.7)
-    vec = vector(t)
-    devs = sorted(((abs(z), FEATS[i], vec[i], prof["mu"][i])
+    p_feats = prof.get("features") or FEATS
+    vec = vector(t, p_feats)
+    devs = sorted(((abs(z), p_feats[i], vec[i], prof["mu"][i])
                    for i, z in enumerate(zv)), key=lambda x: -x[0])[:8]
     if as_json:
         print(json.dumps({
